@@ -454,6 +454,7 @@ function renderDebts() {
         <p class="section-sub" style="margin:0">Track all your credit cards, loans, and lines of credit.</p>
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap">
+        ${state.debts.length ? `<button class="btn btn-secondary" onclick="pickBalanceFile()">Update balances from a file</button>` : ''}
         <button class="btn btn-primary" onclick="openDebtModal()">+ Add Debt</button>
       </div>
     </div>
@@ -1156,6 +1157,103 @@ function saveDebt() {
   closeDebtModal();
   renderActiveTab();
   showToast(id ? 'Debt updated.' : 'Debt added.');
+}
+
+/* ── Update balances from a file ─────────────────────────────
+   File: { "accounts": [ { "name", "balance", "minPayment"?, "limit"?, "asOf"? } ] }
+   Nothing changes until the matches are reviewed and applied. */
+let balanceRows = [];
+const escapeHtml = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+function parseBalanceFile(text) {
+  const list = JSON.parse(text).accounts;
+  const money = v => typeof v === 'number' && isFinite(v) && v >= 0;
+  if (!Array.isArray(list) || !list.length || !list.every(a => a && a.name && money(a.balance))) throw new Error('bad file');
+  return list.map(a => ({ name: String(a.name), balance: a.balance, asOf: a.asOf ? String(a.asOf) : '',
+    minPayment: money(a.minPayment) && a.minPayment > 0 ? a.minPayment : null, limit: money(a.limit) ? a.limit : 0 }));
+}
+
+/* Preselects a debt only when one is clearly the best match (same limit counts most, then shared words in the name). */
+function matchBalanceRows(rows, debts) {
+  const words = s => String(s).toLowerCase().split(/[^a-z0-9]+/).filter(w => w.length > 2 && !['card', 'bank', 'loan', 'credit'].includes(w));
+  const score = (a, d) => (a.limit > 0 && (d.limit === a.limit || d.originalBalance === a.limit) ? 10 : 0)
+    + words(a.name).filter(w => words(d.name).includes(w)).length;
+  const pairs = [];
+  rows.forEach((a, r) => debts.forEach(d => { const s = score(a, d); if (s > 0) pairs.push({ r, id: d.id, s }); }));
+  const result = rows.map(() => '');
+  const used = new Set();
+  pairs.sort((x, y) => y.s - x.s).forEach(p => {
+    if (result[p.r] || used.has(p.id)) return;
+    if (pairs.some(q => q !== p && q.s === p.s && (q.r === p.r || q.id === p.id) && !used.has(q.id) && !result[q.r])) return;   // a tie: let the user choose
+    result[p.r] = p.id; used.add(p.id);
+  });
+  return result;
+}
+
+function pickBalanceFile() {
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.accept = '.json,application/json';
+  input.onchange = async () => {
+    if (!input.files[0]) return;
+    try { balanceRows = parseBalanceFile(await input.files[0].text()); }
+    catch (e) { showToast('That file is not a balance update file.'); return; }
+    openBalanceReview();
+  };
+  input.click();
+}
+
+function closeBalanceReview() { document.getElementById('balanceModal')?.remove(); }
+
+function openBalanceReview() {
+  closeBalanceReview();
+  const matches = matchBalanceRows(balanceRows, state.debts);
+  const el = document.createElement('div');
+  el.id = 'balanceModal';
+  el.className = 'modal-overlay';
+  el.style.display = 'flex';
+  el.innerHTML = `
+    <div class="modal" style="max-height:90vh;overflow-y:auto">
+      <div class="modal-header">
+        <span class="modal-title">Review balance updates</span>
+        <button class="btn-icon" onclick="closeBalanceReview()">✕</button>
+      </div>
+      ${balanceRows.map((a, i) => `
+        <div class="form-group" style="margin-bottom:14px">
+          <label>${escapeHtml(a.name)}: ${fmt(a.balance)}${a.minPayment ? ', min ' + fmt(a.minPayment) : ''}${a.asOf ? ' (as of ' + escapeHtml(a.asOf) + ')' : ''}</label>
+          <select data-row="${i}">
+            <option value="">Skip</option>
+            ${state.debts.map(d => `<option value="${escapeHtml(d.id)}" ${matches[i] === d.id ? 'selected' : ''}>${escapeHtml(d.name)} (now ${fmt(d.balance)}, min ${fmt(d.minPayment)})</option>`).join('')}
+          </select>
+        </div>`).join('')}
+      <div class="modal-footer">
+        <button class="btn btn-ghost" onclick="closeBalanceReview()">Cancel</button>
+        <button class="btn btn-primary" onclick="applyBalanceReview()">Apply</button>
+      </div>
+    </div>`;
+  document.body.appendChild(el);
+}
+
+function applyBalanceReview() {
+  const picks = [...document.querySelectorAll('#balanceModal select')].filter(s => s.value)
+    .map(s => ({ row: balanceRows[s.dataset.row], id: s.value }));
+  if (new Set(picks.map(p => p.id)).size !== picks.length) { showToast('The same debt is picked twice.'); return; }
+  let changed = 0;
+  picks.forEach(({ row, id }) => {
+    const d = state.debts.find(x => x.id === id);
+    if (!d) return;
+    const diff = Math.round((row.balance - d.balance) * 100) / 100;
+    const minChanged = row.minPayment && row.balance > 0 && row.minPayment !== d.minPayment;   // a paid-off debt keeps its minimum for the snowball
+    if (diff === 0 && !minChanged) return;
+    if (diff !== 0) d.adjustments = [...(d.adjustments || []), { date: todayISO(), amount: diff, note: 'Balance file update' }];
+    d.balance = row.balance;
+    if (minChanged) d.minPayment = row.minPayment;
+    changed++;
+  });
+  if (changed) save();
+  closeBalanceReview();
+  renderActiveTab();
+  showToast(changed ? `Updated ${changed} debt${changed > 1 ? 's' : ''}.` : 'Nothing to change.');
 }
 
 function deleteDebt(id) {
