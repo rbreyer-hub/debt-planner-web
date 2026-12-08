@@ -88,6 +88,8 @@ function paidThisMonth() {
 /* Personal loans are repaid on their own schedule: never part of the snowball/avalanche. */
 const isStrategyExcluded = d => d.type === 'personal_loan' || state.strategyExcluded.includes(d.id);
 const nonLoanDebts = () => state.debts.filter(d => d.type !== 'personal_loan');
+/* Minimums of debts already paid off stay in the snowball/avalanche and go to the current target. */
+const freedMinimums = debts => debts.filter(d => !isStrategyExcluded(d) && d.balance <= 0.005).reduce((s, d) => s + d.minPayment, 0);
 const parseISODate = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
 const fmtShortDate = s => parseISODate(s).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 /* A debt with a first-payment date has no payments due before that date. */
@@ -129,7 +131,7 @@ function calcPayoffSchedule(debtsInput, extraPayment, strategy) {
 
   const payoffOrder = [];
   let month = 0;
-  let rolledOver = 0;
+  let rolledOver = freedMinimums(debtsInput);
   let totalInterest = 0;
   const paidIds = new Set();
 
@@ -173,7 +175,7 @@ function calcStrategySchedule(debtsInput, extraPayment, strategy) {
   else debts.sort((a, b) => b.apr - a.apr);
 
   const months = [];
-  let rolledOver = 0;
+  let rolledOver = freedMinimums(debtsInput);
   const paidIds = new Set();
 
   while (debts.some(d => d.balance > 0.005) && months.length < 600) {
