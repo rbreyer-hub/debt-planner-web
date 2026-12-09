@@ -179,6 +179,7 @@ function calcStrategySchedule(debtsInput, extraPayment, strategy) {
   const paidIds = new Set();
 
   while (debts.some(d => d.balance > 0.005) && months.length < 600) {
+    let pool = extraPayment + rolledOver;   // extra beyond what the focus debt needs spills to the next target
     const priorityIdx = debts.findIndex(d => !paidIds.has(d.id) && d.balance > 0.005);
     const snap = { month: months.length + 1, focusId: debts[priorityIdx]?.id, focusName: debts[priorityIdx]?.name, perDebt: [], totalMinDue: 0, totalInterest: 0, totalBalance: 0, paidOffThis: [] };
 
@@ -188,7 +189,8 @@ function calcStrategySchedule(debtsInput, extraPayment, strategy) {
       const monthlyRate = d.apr / 100 / 12;
       const interest = d.balance * monthlyRate;
       d.balance += interest;
-      const extra = i === priorityIdx ? extraPayment + rolledOver : 0;
+      const extra = i >= priorityIdx ? Math.max(0, Math.min(pool, d.balance - d.minPayment)) : 0;
+      pool -= extra;
       const payment = Math.min(d.minPayment + extra, d.balance);
       const minDue = Math.min(d.minPayment, d.balance);
       const principal = payment - interest;
