@@ -131,7 +131,7 @@ function calcPayoffSchedule(debtsInput, extraPayment, strategy) {
 
   const payoffOrder = [];
   let month = 0;
-  let rolledOver = freedMinimums(debtsInput);
+  let rolledOver = 0;   // only minimums freed during the projection roll forward; the pot starts as just the strategy amount
   let totalInterest = 0;
   const paidIds = new Set();
 
@@ -175,7 +175,7 @@ function calcStrategySchedule(debtsInput, extraPayment, strategy) {
   else debts.sort((a, b) => b.apr - a.apr);
 
   const months = [];
-  let rolledOver = freedMinimums(debtsInput);
+  let rolledOver = 0;   // only minimums freed during the projection roll forward; the pot starts as just the strategy amount
   const paidIds = new Set();
 
   while (debts.some(d => d.balance > 0.005) && months.length < 600) {
