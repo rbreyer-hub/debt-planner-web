@@ -89,7 +89,7 @@ function paidThisMonth() {
 const isStrategyExcluded = d => d.type === 'personal_loan' || state.strategyExcluded.includes(d.id);
 const nonLoanDebts = () => state.debts.filter(d => d.type !== 'personal_loan');
 /* Minimums of debts already paid off stay in the snowball/avalanche and go to the current target. */
-const freedMinimums = debts => debts.filter(d => !isStrategyExcluded(d) && d.balance <= 0.005).reduce((s, d) => s + d.minPayment, 0);
+const freedMinimums = debts => debts.filter(d => !isStrategyExcluded(d) && d.balance <= 0.005 && ((d.originalBalance || 0) > 0.005 || (d.payments || []).length)).reduce((s, d) => s + d.minPayment, 0);
 const parseISODate = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
 const fmtShortDate = s => parseISODate(s).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 /* A debt with a first-payment date has no payments due before that date. */
@@ -1116,8 +1116,8 @@ function saveDebt() {
   const firstPay = isLoanType ? document.getElementById('debtFirstPay').value : '';
   if (isLoanType && firstPay) dueDay = Number(firstPay.slice(8, 10));   // monthly on that day
 
-  if (!name || balance <= 0 || minPayment <= 0) {
-    showToast('Please fill in name, balance, and minimum payment.');
+  if (!name || balance < 0 || minPayment <= 0) {
+    showToast('Please fill in name and minimum payment.');
     return;
   }
 
